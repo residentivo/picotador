@@ -1,0 +1,34 @@
+# Binaries
+bin/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Config files with secrets
+configs/config.yaml
+configs/token.json
+configs/.env
+
+# Logs
+logs/
+*.log
+
+# Downloads and temporary files
+downloads/
+shorts/
+tmp/
+*.tmp
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test coverage
+coverage.out

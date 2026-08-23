@@ -1,0 +1,69 @@
+# Picotador Configuration
+# Copy this to config.yaml and fill in your values
+# DO NOT COMMIT config.yaml to git (add to .gitignore)
+
+database:
+  host: "localhost"
+  port: 5432
+  user: "picotador"
+  password: "your_db_password"
+  name: "picotador"
+  sslmode: "disable"
+
+google:
+  client_id: "your_google_client_id"
+  client_secret: "your_google_client_secret"
+  redirect_url: "http://localhost:8080/auth/callback"
+  # Token will be stored in token.json (auto-generated after first auth)
+  token_file: "token.json"
+
+youtube:
+  api_key: "your_youtube_api_key"
+  # Channel IDs to monitor (comma-separated)
+  channel_ids: ""
+  # Playlist prefix for shorts
+  playlist_prefix: "cortes "
+
+downloader:
+  # Path to yt-dlp binary (or use "yt-dlp" if in PATH)
+  yt_dlp_path: "yt-dlp"
+  # Output directory for downloads
+  output_dir: "./downloads"
+  # Video quality preference
+  quality: "best[height<=720]"
+
+cutter:
+  # FFmpeg path
+  ffmpeg_path: "ffmpeg"
+  # Short duration in seconds
+  short_duration: 15
+  # Output directory for shorts
+  output_dir: "./shorts"
+
+uploader:
+  # Upload delay between videos (seconds)
+  upload_delay: 30
+  # Max retries for upload
+  max_retries: 3
+
+scheduler:
+  # Interval in hours for fetching videos
+  fetch_interval_hours: 1
+  # Interval in hours for processing shorts
+  process_interval_hours: 1
+
+control:
+  # HTTP control server port
+  port: 8080
+  # Enable verbose logging
+  verbose_logging: false
+
+logger:
+  # Log level: debug, info, warn, error
+  level: "info"
+  # Log file path (empty = stdout only)
+  file_path: "./logs/picotador.log"
+  # Max log file size in MB
+  max_size_mb: 100
+  # Max log file backups
+  max_backups: 5

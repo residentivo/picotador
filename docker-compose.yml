@@ -1,0 +1,50 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: picotador-db
+    environment:
+      POSTGRES_DB: picotador
+      POSTGRES_USER: picotador
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-picotador_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U picotador -d picotador"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  picotador:
+    build: .
+    container_name: picotador-app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: picotador
+      DB_PASSWORD: ${DB_PASSWORD:-picotador_password}
+      DB_NAME: picotador
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY}
+      CHANNEL_IDS: ${CHANNEL_IDS}
+      CONTROL_PORT: 8080
+      VERBOSE_LOGGING: ${VERBOSE_LOGGING:-false}
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./downloads:/app/downloads
+      - ./shorts:/app/shorts
+      - ./logs:/app/logs
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
