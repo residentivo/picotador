@@ -29,7 +29,7 @@ RUN apk add --no-cache \
     ffmpeg \
     python3 \
     py3-pip \
-    postgresql-client
+    mysql-client
 
 # Install youtube-upload
 RUN pip3 install --break-system-packages youtube-upload

@@ -14,11 +14,11 @@ import (
 
 // TestIntegration tests the integration between components
 func TestIntegration(t *testing.T) {
-	// This test requires a running PostgreSQL database
+	// This test requires a running MySQL database
 	// Skip if no database is available
-	db, err := database.New("postgres://picotador:picotador_password@localhost:5432/picotador?sslmode=disable")
+	db, err := database.New("picotador:picotador_password@tcp(localhost:3306)/picotador?parseTime=true&tls=false")
 	if err != nil {
-		t.Skip("PostgreSQL not available, skipping integration test")
+		t.Skip("MySQL not available, skipping integration test")
 	}
 	defer db.Close()
 	

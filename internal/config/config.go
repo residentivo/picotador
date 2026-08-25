@@ -148,10 +148,10 @@ func overrideFromEnv(cfg *Config) {
 
 func setDefaults(cfg *Config) {
 	if cfg.Database.Port == 0 {
-		cfg.Database.Port = 5432
+		cfg.Database.Port = 3306
 	}
 	if cfg.Database.SSLMode == "" {
-		cfg.Database.SSLMode = "disable"
+		cfg.Database.SSLMode = "false"
 	}
 	if cfg.Downloader.YtDlpPath == "" {
 		cfg.Downloader.YtDlpPath = "yt-dlp"
@@ -206,8 +206,7 @@ func resolvePaths(cfg *Config, configDir string) {
 	}
 }
 
-// DatabaseDSN returns the PostgreSQL connection string
+// DatabaseDSN returns the MySQL connection string
 func (c *DatabaseConfig) DSN() string {
-	return "postgres://" + c.User + ":" + c.Password + "@" + c.Host + ":" + 
-		string(rune(c.Port)) + "/" + c.Name + "?sslmode=" + c.SSLMode
+	return c.User + ":" + c.Password + "@tcp(" + c.Host + ":" + string(rune(c.Port)) + ")/" + c.Name + "?parseTime=true&tls=" + c.SSLMode
 }

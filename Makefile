@@ -9,7 +9,7 @@ help:
 	@echo "Available targets:"
 	@echo "  build        - Build the binary"
 	@echo "  test         - Run unit tests"
-	@echo "  test-int     - Run integration tests (requires PostgreSQL)"
+	@echo "  test-int     - Run integration tests (requires MySQL)"
 	@echo "  run          - Run the application"
 	@echo "  clean        - Clean build artifacts"
 	@echo "  docker-build - Build Docker image"
@@ -111,14 +111,11 @@ install-tools:
 	@go install github.com/vektra/mockery/v2@latest
 	@echo "✅ Tools installed"
 
-# Database migration (if using migrate tool)
-migrate-up:
-	@echo "⬆️  Running migrations up..."
-	@migrate -path migrations -database "postgres://picotador:picotador_password@localhost:5432/picotador?sslmode=disable" up
-
-migrate-down:
-	@echo "⬇️  Running migrations down..."
-	@migrate -path migrations -database "postgres://picotador:picotador_password@localhost:5432/picotador?sslmode=disable" down
+# Database schema is created automatically by the application on startup
+# No separate migration tool needed for MySQL
+db-init:
+	@echo "📊 Database schema will be created automatically on first run"
+	@echo "   Or run: docker-compose up mysql"
 
 # Default target
 .DEFAULT_GOAL := help

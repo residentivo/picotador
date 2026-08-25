@@ -1,20 +1,21 @@
 version: '3.8'
 
 services:
-  postgres:
-    image: postgres:16-alpine
+  mysql:
+    image: mysql:8.0
     container_name: picotador-db
     environment:
-      POSTGRES_DB: picotador
-      POSTGRES_USER: picotador
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-picotador_password}
+      MYSQL_DATABASE: picotador
+      MYSQL_USER: picotador
+      MYSQL_PASSWORD: ${DB_PASSWORD:-picotador_password}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root_password}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - mysql_data:/var/lib/mysql
       - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
     ports:
-      - "5432:5432"
+      - "3306:3306"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U picotador -d picotador"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "picotador", "-p${DB_PASSWORD:-picotador_password}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -23,14 +24,15 @@ services:
     build: .
     container_name: picotador-app
     depends_on:
-      postgres:
+      mysql:
         condition: service_healthy
     environment:
-      DB_HOST: postgres
-      DB_PORT: 5432
+      DB_HOST: mysql
+      DB_PORT: 3306
       DB_USER: picotador
       DB_PASSWORD: ${DB_PASSWORD:-picotador_password}
       DB_NAME: picotador
+      DB_SSLMODE: "false"
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY}
@@ -47,4 +49,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  postgres_data:
+  mysql_data:

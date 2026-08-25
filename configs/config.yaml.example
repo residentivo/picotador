@@ -4,11 +4,11 @@
 
 database:
   host: "localhost"
-  port: 5432
+  port: 3306
   user: "picotador"
   password: "your_db_password"
   name: "picotador"
-  sslmode: "disable"
+  sslmode: "false"
 
 google:
   client_id: "your_google_client_id"

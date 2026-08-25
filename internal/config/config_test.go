@@ -14,11 +14,11 @@ func TestLoadConfig(t *testing.T) {
 	configContent := `
 database:
   host: "localhost"
-  port: 5432
+  port: 3306
   user: "test"
   password: "testpass"
   name: "testdb"
-  sslmode: "disable"
+  sslmode: "false"
 
 google:
   client_id: "test_client_id"
@@ -123,7 +123,7 @@ logger:
 func TestLoadConfigWithDefaults(t *testing.T) {
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "config.yaml")
-	
+
 	// Minimal config
 	configContent := `
 database:
@@ -136,18 +136,18 @@ database:
 	if err != nil {
 		t.Fatalf("Failed to write test config: %v", err)
 	}
-	
+
 	cfg, err := Load(configPath)
 	if err != nil {
 		t.Fatalf("Load() failed: %v", err)
 	}
-	
+
 	// Check defaults were applied
-	if cfg.Database.Port != 5432 {
-		t.Errorf("Expected default port=5432, got %d", cfg.Database.Port)
+	if cfg.Database.Port != 3306 {
+		t.Errorf("Expected default port=3306, got %d", cfg.Database.Port)
 	}
-	if cfg.Database.SSLMode != "disable" {
-		t.Errorf("Expected default sslmode=disable, got %s", cfg.Database.SSLMode)
+	if cfg.Database.SSLMode != "false" {
+		t.Errorf("Expected default sslmode=false, got %s", cfg.Database.SSLMode)
 	}
 	if cfg.Cutter.FFmpegPath != "ffmpeg" {
 		t.Errorf("Expected default ffmpeg_path=ffmpeg, got %s", cfg.Cutter.FFmpegPath)
@@ -178,15 +178,15 @@ database:
 func TestDatabaseDSN(t *testing.T) {
 	cfg := &DatabaseConfig{
 		Host:     "localhost",
-		Port:     5432,
+		Port:     3306,
 		User:     "test",
 		Password: "pass",
 		Name:     "testdb",
-		SSLMode:  "disable",
+		SSLMode:  "false",
 	}
-	
+
 	dsn := cfg.DSN()
-	expected := "postgres://test:pass@localhost:5432/testdb?sslmode=disable"
+	expected := "test:pass@tcp(localhost:3306)/testdb?parseTime=true&tls=false"
 	if dsn != expected {
 		t.Errorf("DSN() = %s, want %s", dsn, expected)
 	}

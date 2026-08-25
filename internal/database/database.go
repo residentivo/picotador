@@ -6,13 +6,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/go-sql-driver/mysql"
 )
 
 // DB wraps the database connection pool
 type DB struct {
-	Pool *pgxpool.Pool
+	Pool *sql.DB
 }
 
 // Channel represents a YouTube channel to monitor
@@ -90,27 +89,24 @@ type ProcessControl struct {
 
 // New creates a new database connection pool
 func New(dsn string) (*DB, error) {
-	config, err := pgxpool.ParseConfig(dsn)
+	db, err := sql.Open("mysql", dsn)
 	if err != nil {
-		return nil, fmt.Errorf("parse config: %w", err)
+		return nil, fmt.Errorf("open database: %w", err)
 	}
 
-	config.MaxConns = 10
-	config.MinConns = 2
-	config.MaxConnLifetime = time.Hour
-	config.MaxConnIdleTime = 30 * time.Minute
-
-	pool, err := pgxpool.NewWithConfig(context.Background(), config)
-	if err != nil {
-		return nil, fmt.Errorf("create pool: %w", err)
-	}
+	db.SetMaxOpenConns(10)
+	db.SetMaxIdleConns(2)
+	db.SetConnMaxLifetime(time.Hour)
+	db.SetConnMaxIdleTime(30 * time.Minute)
 
 	// Test connection
-	if err := pool.Ping(context.Background()); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
 		return nil, fmt.Errorf("ping: %w", err)
 	}
 
-	return &DB{Pool: pool}, nil
+	return &DB{Pool: db}, nil
 }
 
 // Close closes the database connection pool
@@ -121,95 +117,95 @@ func (db *DB) Close() {
 // InitSchema creates the database schema
 func (db *DB) InitSchema(ctx context.Context) error {
 	queries := []string{
-		`CREATE EXTENSION IF NOT EXISTS "uuid-ossp";`,
-		
 		`CREATE TABLE IF NOT EXISTS channels (
-			id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+			id CHAR(36) PRIMARY KEY DEFAULT (UUID()),
 			channel_id VARCHAR(255) UNIQUE NOT NULL,
 			title VARCHAR(500),
 			description TEXT,
 			playlist_id VARCHAR(255),
 			shorts_playlist_id VARCHAR(255),
 			active BOOLEAN DEFAULT true,
-			created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-			updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-			last_fetched_at TIMESTAMP WITH TIME ZONE
-		);`,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+			last_fetched_at TIMESTAMP NULL
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
 
 		`CREATE TABLE IF NOT EXISTS videos (
-			id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-			channel_id UUID NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+			id CHAR(36) PRIMARY KEY DEFAULT (UUID()),
+			channel_id CHAR(36) NOT NULL,
 			video_id VARCHAR(255) NOT NULL,
 			title VARCHAR(1000),
 			description TEXT,
-			published_at TIMESTAMP WITH TIME ZONE,
+			published_at TIMESTAMP NULL,
 			duration INTEGER DEFAULT 0,
 			thumbnail_url VARCHAR(1000),
 			view_count BIGINT DEFAULT 0,
 			like_count BIGINT DEFAULT 0,
 			shorts_generated BOOLEAN DEFAULT false,
-			downloaded_at TIMESTAMP WITH TIME ZONE,
-			created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-			updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-			UNIQUE(channel_id, video_id)
-		);`,
+			downloaded_at TIMESTAMP NULL,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+			UNIQUE KEY unique_channel_video (channel_id, video_id),
+			FOREIGN KEY (channel_id) REFERENCES channels(id) ON DELETE CASCADE
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
 
 		`CREATE INDEX IF NOT EXISTS idx_videos_channel_id ON videos(channel_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_videos_shorts_generated ON videos(shorts_generated);`,
 		`CREATE INDEX IF NOT EXISTS idx_videos_published_at ON videos(published_at DESC);`,
 
 		`CREATE TABLE IF NOT EXISTS shorts (
-			id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-			video_id UUID NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+			id CHAR(36) PRIMARY KEY DEFAULT (UUID()),
+			video_id CHAR(36) NOT NULL,
 			short_video_id VARCHAR(255),
 			start_time INTEGER NOT NULL,
 			end_time INTEGER NOT NULL,
 			title VARCHAR(1000),
 			description TEXT,
-			uploaded_at TIMESTAMP WITH TIME ZONE,
+			uploaded_at TIMESTAMP NULL,
 			status VARCHAR(50) DEFAULT 'pending',
 			error_message TEXT,
-			created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-			updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-		);`,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+			FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
 
 		`CREATE INDEX IF NOT EXISTS idx_shorts_video_id ON shorts(video_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_shorts_status ON shorts(status);`,
 
 		`CREATE TABLE IF NOT EXISTS logs (
-			id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+			id CHAR(36) PRIMARY KEY DEFAULT (UUID()),
 			level VARCHAR(20) NOT NULL,
 			message TEXT NOT NULL,
 			component VARCHAR(100),
-			metadata JSONB,
-			created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-		);`,
+			metadata JSON,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
 
 		`CREATE INDEX IF NOT EXISTS idx_logs_created_at ON logs(created_at DESC);`,
 		`CREATE INDEX IF NOT EXISTS idx_logs_level ON logs(level);`,
 
 		`CREATE TABLE IF NOT EXISTS process_control (
-			id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+			id CHAR(36) PRIMARY KEY DEFAULT (UUID()),
 			process_name VARCHAR(50) UNIQUE NOT NULL,
 			status VARCHAR(20) DEFAULT 'stopped',
 			stop_mode VARCHAR(20) DEFAULT 'immediate',
-			last_run_at TIMESTAMP WITH TIME ZONE,
-			next_run_at TIMESTAMP WITH TIME ZONE,
+			last_run_at TIMESTAMP NULL,
+			next_run_at TIMESTAMP NULL,
 			items_processed INTEGER DEFAULT 0,
 			items_failed INTEGER DEFAULT 0,
 			error_message TEXT,
-			created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-			updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-		);`,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
 
 		`INSERT INTO process_control (process_name, status) VALUES 
 			('fetcher', 'stopped'),
 			('processor', 'stopped')
-		ON CONFLICT (process_name) DO NOTHING;`,
+		ON DUPLICATE KEY UPDATE status = VALUES(status);`,
 	}
 
 	for _, query := range queries {
-		if _, err := db.Pool.Exec(ctx, query); err != nil {
+		if _, err := db.Pool.ExecContext(ctx, query); err != nil {
 			return fmt.Errorf("execute query: %w", err)
 		}
 	}
@@ -222,23 +218,41 @@ func (db *DB) InitSchema(ctx context.Context) error {
 func (db *DB) CreateChannel(ctx context.Context, ch *Channel) error {
 	query := `
 		INSERT INTO channels (channel_id, title, description, playlist_id, shorts_playlist_id, active)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (channel_id) DO UPDATE SET
-			title = EXCLUDED.title,
-			description = EXCLUDED.description,
-			playlist_id = EXCLUDED.playlist_id,
-			shorts_playlist_id = EXCLUDED.shorts_playlist_id,
-			active = EXCLUDED.active,
-			updated_at = NOW()
-		RETURNING id, created_at, updated_at`
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON DUPLICATE KEY UPDATE
+			title = VALUES(title),
+			description = VALUES(description),
+			playlist_id = VALUES(playlist_id),
+			shorts_playlist_id = VALUES(shorts_playlist_id),
+			active = VALUES(active),
+			updated_at = CURRENT_TIMESTAMP`
+
+	result, err := db.Pool.ExecContext(ctx, query, ch.ChannelID, ch.Title, ch.Description,
+		ch.PlaylistID, ch.ShortsPlaylistID, ch.Active)
+	if err != nil {
+		return err
+	}
+
+	id, err := result.LastInsertId()
+	if err != nil {
+		return err
+	}
+	ch.ID = fmt.Sprintf("%d", id)
 	
-	return db.Pool.QueryRow(ctx, query, ch.ChannelID, ch.Title, ch.Description, 
-		ch.PlaylistID, ch.ShortsPlaylistID, ch.Active).Scan(&ch.ID, &ch.CreatedAt, &ch.UpdatedAt)
+	// Get the created record
+	return db.GetChannelByChannelID(ctx, ch.ChannelID, ch)
+}
+
+func (db *DB) GetChannelByChannelID(ctx context.Context, channelID string, ch *Channel) error {
+	query := `SELECT id, channel_id, title, description, playlist_id, shorts_playlist_id, active, created_at, updated_at, last_fetched_at FROM channels WHERE channel_id = ?`
+	return db.Pool.QueryRowContext(ctx, query, channelID).Scan(
+		&ch.ID, &ch.ChannelID, &ch.Title, &ch.Description,
+		&ch.PlaylistID, &ch.ShortsPlaylistID, &ch.Active, &ch.CreatedAt, &ch.UpdatedAt, &ch.LastFetchedAt)
 }
 
 func (db *DB) GetActiveChannels(ctx context.Context) ([]*Channel, error) {
 	query := `SELECT id, channel_id, title, description, playlist_id, shorts_playlist_id, active, created_at, updated_at, last_fetched_at FROM channels WHERE active = true`
-	rows, err := db.Pool.Query(ctx, query)
+	rows, err := db.Pool.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +261,7 @@ func (db *DB) GetActiveChannels(ctx context.Context) ([]*Channel, error) {
 	var channels []*Channel
 	for rows.Next() {
 		var ch Channel
-		if err := rows.Scan(&ch.ID, &ch.ChannelID, &ch.Title, &ch.Description, 
+		if err := rows.Scan(&ch.ID, &ch.ChannelID, &ch.Title, &ch.Description,
 			&ch.PlaylistID, &ch.ShortsPlaylistID, &ch.Active, &ch.CreatedAt, &ch.UpdatedAt, &ch.LastFetchedAt); err != nil {
 			return nil, err
 		}
@@ -257,14 +271,14 @@ func (db *DB) GetActiveChannels(ctx context.Context) ([]*Channel, error) {
 }
 
 func (db *DB) UpdateChannelLastFetched(ctx context.Context, channelID string) error {
-	query := `UPDATE channels SET last_fetched_at = NOW(), updated_at = NOW() WHERE channel_id = $1`
-	_, err := db.Pool.Exec(ctx, query, channelID)
+	query := `UPDATE channels SET last_fetched_at = NOW(), updated_at = NOW() WHERE channel_id = ?`
+	_, err := db.Pool.ExecContext(ctx, query, channelID)
 	return err
 }
 
 func (db *DB) UpdateChannelPlaylists(ctx context.Context, channelID, playlistID, shortsPlaylistID string) error {
-	query := `UPDATE channels SET playlist_id = $2, shorts_playlist_id = $3, updated_at = NOW() WHERE channel_id = $1`
-	_, err := db.Pool.Exec(ctx, query, channelID, playlistID, shortsPlaylistID)
+	query := `UPDATE channels SET playlist_id = ?, shorts_playlist_id = ?, updated_at = NOW() WHERE channel_id = ?`
+	_, err := db.Pool.ExecContext(ctx, query, playlistID, shortsPlaylistID, channelID)
 	return err
 }
 
@@ -273,24 +287,35 @@ func (db *DB) UpdateChannelPlaylists(ctx context.Context, channelID, playlistID,
 func (db *DB) CreateVideo(ctx context.Context, v *Video) error {
 	query := `
 		INSERT INTO videos (channel_id, video_id, title, description, published_at, duration, thumbnail_url, view_count, like_count)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		ON CONFLICT (channel_id, video_id) DO NOTHING
-		RETURNING id, created_at, updated_at`
-	
-	err := db.Pool.QueryRow(ctx, query, v.ChannelID, v.VideoID, v.Title, v.Description,
-		v.PublishedAt, v.Duration, v.ThumbnailURL, v.ViewCount, v.LikeCount).Scan(&v.ID, &v.CreatedAt, &v.UpdatedAt)
-	
-	// If video already exists, err will be sql.ErrNoRows - not an error for us
-	if err == sql.ErrNoRows {
-		return nil // Video already exists
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON DUPLICATE KEY UPDATE
+			title = VALUES(title),
+			description = VALUES(description),
+			published_at = VALUES(published_at),
+			duration = VALUES(duration),
+			thumbnail_url = VALUES(thumbnail_url),
+			view_count = VALUES(view_count),
+			like_count = VALUES(like_count),
+			updated_at = CURRENT_TIMESTAMP`
+
+	result, err := db.Pool.ExecContext(ctx, query, v.ChannelID, v.VideoID, v.Title, v.Description,
+		v.PublishedAt, v.Duration, v.ThumbnailURL, v.ViewCount, v.LikeCount)
+	if err != nil {
+		return err
 	}
-	return err
+
+	id, err := result.LastInsertId()
+	if err != nil {
+		return err
+	}
+	v.ID = fmt.Sprintf("%d", id)
+	return nil
 }
 
 func (db *DB) VideoExists(ctx context.Context, channelID, videoID string) (bool, error) {
-	query := `SELECT EXISTS(SELECT 1 FROM videos WHERE channel_id = $1 AND video_id = $2)`
+	query := `SELECT EXISTS(SELECT 1 FROM videos WHERE channel_id = ? AND video_id = ?)`
 	var exists bool
-	err := db.Pool.QueryRow(ctx, query, channelID, videoID).Scan(&exists)
+	err := db.Pool.QueryRowContext(ctx, query, channelID, videoID).Scan(&exists)
 	return exists, err
 }
 
@@ -300,9 +325,9 @@ func (db *DB) GetVideosWithoutShorts(ctx context.Context, limit int) ([]*Video, 
 		FROM videos
 		WHERE shorts_generated = false
 		ORDER BY published_at DESC
-		LIMIT $1`
-	
-	rows, err := db.Pool.Query(ctx, query, limit)
+		LIMIT ?`
+
+	rows, err := db.Pool.QueryContext(ctx, query, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -322,14 +347,14 @@ func (db *DB) GetVideosWithoutShorts(ctx context.Context, limit int) ([]*Video, 
 }
 
 func (db *DB) MarkVideoShortsGenerated(ctx context.Context, videoID string) error {
-	query := `UPDATE videos SET shorts_generated = true, updated_at = NOW() WHERE id = $1`
-	_, err := db.Pool.Exec(ctx, query, videoID)
+	query := `UPDATE videos SET shorts_generated = true, updated_at = NOW() WHERE id = ?`
+	_, err := db.Pool.ExecContext(ctx, query, videoID)
 	return err
 }
 
 func (db *DB) UpdateVideoDownloaded(ctx context.Context, videoID string) error {
-	query := `UPDATE videos SET downloaded_at = NOW(), updated_at = NOW() WHERE id = $1`
-	_, err := db.Pool.Exec(ctx, query, videoID)
+	query := `UPDATE videos SET downloaded_at = NOW(), updated_at = NOW() WHERE id = ?`
+	_, err := db.Pool.ExecContext(ctx, query, videoID)
 	return err
 }
 
@@ -338,11 +363,19 @@ func (db *DB) UpdateVideoDownloaded(ctx context.Context, videoID string) error {
 func (db *DB) CreateShort(ctx context.Context, s *Short) error {
 	query := `
 		INSERT INTO shorts (video_id, start_time, end_time, title, description, status)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING id, created_at, updated_at`
-	
-	return db.Pool.QueryRow(ctx, query, s.VideoID, s.StartTime, s.EndTime, s.Title, s.Description, s.Status).
-		Scan(&s.ID, &s.CreatedAt, &s.UpdatedAt)
+		VALUES (?, ?, ?, ?, ?, ?)`
+
+	result, err := db.Pool.ExecContext(ctx, query, s.VideoID, s.StartTime, s.EndTime, s.Title, s.Description, s.Status)
+	if err != nil {
+		return err
+	}
+
+	id, err := result.LastInsertId()
+	if err != nil {
+		return err
+	}
+	s.ID = fmt.Sprintf("%d", id)
+	return nil
 }
 
 func (db *DB) GetPendingShorts(ctx context.Context, limit int) ([]*Short, error) {
@@ -351,9 +384,9 @@ func (db *DB) GetPendingShorts(ctx context.Context, limit int) ([]*Short, error)
 		FROM shorts
 		WHERE status = 'pending'
 		ORDER BY created_at ASC
-		LIMIT $1`
-	
-	rows, err := db.Pool.Query(ctx, query, limit)
+		LIMIT ?`
+
+	rows, err := db.Pool.QueryContext(ctx, query, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -372,37 +405,37 @@ func (db *DB) GetPendingShorts(ctx context.Context, limit int) ([]*Short, error)
 }
 
 func (db *DB) UpdateShortStatus(ctx context.Context, shortID, status, shortVideoID, errorMsg string) error {
-	query := `UPDATE shorts SET status = $2, short_video_id = $3, error_message = $4, updated_at = NOW() WHERE id = $1`
+	query := `UPDATE shorts SET status = ?, short_video_id = ?, error_message = ?, updated_at = NOW() WHERE id = ?`
 	if status == "uploaded" {
-		query = `UPDATE shorts SET status = $2, short_video_id = $3, error_message = $4, uploaded_at = NOW(), updated_at = NOW() WHERE id = $1`
+		query = `UPDATE shorts SET status = ?, short_video_id = ?, error_message = ?, uploaded_at = NOW(), updated_at = NOW() WHERE id = ?`
 	}
-	_, err := db.Pool.Exec(ctx, query, shortID, status, shortVideoID, errorMsg)
+	_, err := db.Pool.ExecContext(ctx, query, status, shortVideoID, errorMsg, shortID)
 	return err
 }
 
 // Log operations
 
 func (db *DB) Log(ctx context.Context, level, message, component, metadata string) error {
-	query := `INSERT INTO logs (level, message, component, metadata) VALUES ($1, $2, $3, $4)`
-	_, err := db.Pool.Exec(ctx, query, level, message, component, metadata)
+	query := `INSERT INTO logs (level, message, component, metadata) VALUES (?, ?, ?, ?)`
+	_, err := db.Pool.ExecContext(ctx, query, level, message, component, metadata)
 	return err
 }
 
 func (db *DB) GetLogs(ctx context.Context, level string, limit, offset int) ([]*LogEntry, error) {
 	query := `SELECT id, level, message, component, metadata, created_at FROM logs`
 	args := []interface{}{}
-	
+
 	if level != "" {
-		query += ` WHERE level = $1`
+		query += ` WHERE level = ?`
 		args = append(args, level)
-		query += ` ORDER BY created_at DESC LIMIT $2 OFFSET $3`
+		query += ` ORDER BY created_at DESC LIMIT ? OFFSET ?`
 		args = append(args, limit, offset)
 	} else {
-		query += ` ORDER BY created_at DESC LIMIT $1 OFFSET $2`
+		query += ` ORDER BY created_at DESC LIMIT ? OFFSET ?`
 		args = append(args, limit, offset)
 	}
-	
-	rows, err := db.Pool.Query(ctx, query, args...)
+
+	rows, err := db.Pool.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -422,28 +455,31 @@ func (db *DB) GetLogs(ctx context.Context, level string, limit, offset int) ([]*
 // ProcessControl operations
 
 func (db *DB) GetProcessControl(ctx context.Context, processName string) (*ProcessControl, error) {
-	query := `SELECT id, process_name, status, stop_mode, last_run_at, next_run_at, items_processed, items_failed, error_message, created_at, updated_at FROM process_control WHERE process_name = $1`
+	query := `SELECT id, process_name, status, stop_mode, last_run_at, next_run_at, items_processed, items_failed, error_message, created_at, updated_at FROM process_control WHERE process_name = ?`
 	var pc ProcessControl
-	err := db.Pool.QueryRow(ctx, query, processName).Scan(&pc.ID, &pc.ProcessName, &pc.Status, &pc.StopMode, &pc.LastRunAt, &pc.NextRunAt, &pc.ItemsProcessed, &pc.ItemsFailed, &pc.ErrorMessage, &pc.CreatedAt, &pc.UpdatedAt)
+	err := db.Pool.QueryRowContext(ctx, query, processName).Scan(
+		&pc.ID, &pc.ProcessName, &pc.Status, &pc.StopMode, &pc.LastRunAt, &pc.NextRunAt,
+		&pc.ItemsProcessed, &pc.ItemsFailed, &pc.ErrorMessage, &pc.CreatedAt, &pc.UpdatedAt)
 	return &pc, err
 }
 
 func (db *DB) UpdateProcessControl(ctx context.Context, pc *ProcessControl) error {
-	query := `UPDATE process_control SET status = $2, stop_mode = $3, last_run_at = $4, next_run_at = $5, items_processed = $6, items_failed = $7, error_message = $8, updated_at = NOW() WHERE process_name = $1`
-	_, err := db.Pool.Exec(ctx, query, pc.ProcessName, pc.Status, pc.StopMode, pc.LastRunAt, pc.NextRunAt, pc.ItemsProcessed, pc.ItemsFailed, pc.ErrorMessage)
+	query := `UPDATE process_control SET status = ?, stop_mode = ?, last_run_at = ?, next_run_at = ?, items_processed = ?, items_failed = ?, error_message = ?, updated_at = NOW() WHERE process_name = ?`
+	_, err := db.Pool.ExecContext(ctx, query, pc.ProcessName, pc.Status, pc.StopMode, pc.LastRunAt, pc.NextRunAt, pc.ItemsProcessed, pc.ItemsFailed, pc.ErrorMessage)
 	return err
 }
 
 func (db *DB) IncrementProcessStats(ctx context.Context, processName string, processed, failed int) error {
-	query := `UPDATE process_control SET items_processed = items_processed + $2, items_failed = items_failed + $3, updated_at = NOW() WHERE process_name = $1`
-	_, err := db.Pool.Exec(ctx, query, processName, processed, failed)
+	query := `UPDATE process_control SET items_processed = items_processed + ?, items_failed = items_failed + ?, updated_at = NOW() WHERE process_name = ?`
+	_, err := db.Pool.ExecContext(ctx, query, processed, failed, processName)
 	return err
 }
 
 // GetChannelByID gets a channel by its internal ID
 func (db *DB) GetChannelByID(ctx context.Context, id string) (*Channel, error) {
-	query := `SELECT id, channel_id, title, description, playlist_id, shorts_playlist_id, active, created_at, updated_at, last_fetched_at FROM channels WHERE id = $1`
+	query := `SELECT id, channel_id, title, description, playlist_id, shorts_playlist_id, active, created_at, updated_at, last_fetched_at FROM channels WHERE id = ?`
 	var ch Channel
-	err := db.Pool.QueryRow(ctx, query, id).Scan(&ch.ID, &ch.ChannelID, &ch.Title, &ch.Description, &ch.PlaylistID, &ch.ShortsPlaylistID, &ch.Active, &ch.CreatedAt, &ch.UpdatedAt, &ch.LastFetchedAt)
+	err := db.Pool.QueryRowContext(ctx, query, id).Scan(
+		&ch.ID, &ch.ChannelID, &ch.Title, &ch.Description, &ch.PlaylistID, &ch.ShortsPlaylistID, &ch.Active, &ch.CreatedAt, &ch.UpdatedAt, &ch.LastFetchedAt)
 	return &ch, err
 }

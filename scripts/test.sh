@@ -20,15 +20,15 @@ echo "🧪 Running unit tests..."
 go test ./internal/... -v -count=1
 
 echo ""
-echo "🧪 Running integration tests (requires PostgreSQL)..."
-if command -v pg_isready &> /dev/null; then
-    if pg_isready -h localhost -p 5432 -U picotador -d picotador -q 2>/dev/null; then
+echo "🧪 Running integration tests (requires MySQL)..."
+if command -v mysqladmin &> /dev/null; then
+    if mysqladmin ping -h localhost -P 3306 -u picotador -ppicotador_password --silent 2>/dev/null; then
         go test -v -run TestIntegration -count=1
     else
-        echo "⚠️  PostgreSQL not available, skipping integration tests"
+        echo "⚠️  MySQL not available, skipping integration tests"
     fi
 else
-    echo "⚠️  pg_isready not found, skipping integration tests"
+    echo "⚠️  mysqladmin not found, skipping integration tests"
 fi
 
 echo ""

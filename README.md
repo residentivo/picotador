@@ -28,7 +28,7 @@ Sistema automatizado para monitorar canais do YouTube, baixar vídeos, cortá-lo
          └───────────────────────┼───────────────────────┘
                                  ▼
                     ┌────────────────────────┐
-                    │    PostgreSQL          │
+                    │    MySQL               │
                     │  • channels            │
                     │  • videos              │
                     │  • shorts              │
@@ -42,7 +42,7 @@ Sistema automatizado para monitorar canais do YouTube, baixar vídeos, cortá-lo
 ### Pré-requisitos
 
 - Go 1.23+
-- PostgreSQL 14+
+- MySQL 8.0+
 - yt-dlp
 - ffmpeg
 - youtube-upload (opcional, para upload real)
@@ -72,12 +72,11 @@ Copie `configs/config.yaml.example` para `configs/config.yaml` e preencha:
 ```yaml
 database:
   host: "localhost"
-  port: 5432
+  port: 3306
   user: "picotador"
   password: "sua_senha"
   name: "picotador"
-
-google:
+  sslmode: "false"
   client_id: "seu_client_id"
   client_secret: "seu_client_secret"
   redirect_url: "http://localhost:8080/auth/callback"
@@ -156,6 +155,16 @@ docker run -d \
   picotador
 ```
 
+Para usar com MySQL (recomendado):
+
+```bash
+# Iniciar com Docker Compose (inclui MySQL)
+docker-compose up -d
+
+# Ver logs
+docker-compose logs -f
+```
+
 ## 📁 Estrutura do Projeto
 
 ```
@@ -164,7 +173,7 @@ picotador/
 ├── configs/                # Configurações (não versionar config.yaml)
 ├── internal/
 │   ├── config/             # Carregamento de config
-│   ├── database/           # PostgreSQL + schema
+│   ├── database/           # MySQL + schema
 │   ├── logger/             # Logging estruturado
 │   ├── youtube/            # YouTube API client
 │   ├── downloader/         # yt-dlp wrapper
@@ -203,6 +212,8 @@ O schema é criado automaticamente na inicialização. Tabelas principais:
 - **shorts**: Shorts gerados e status de upload
 - **logs**: Logs do sistema
 - **process_control**: Estado dos processos background
+
+MySQL 8.0+ com charset utf8mb4.
 
 ## 🔐 Segurança
 
